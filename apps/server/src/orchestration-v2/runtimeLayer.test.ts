@@ -11257,7 +11257,7 @@ it.layer(layerTest)("snooze queued runs", (it) => {
       }),
   );
 
-  it.effect.each(["notification", "scheduled-task", "user"] as const)(
+  it.effect.each(["notification", "scheduled-task", "idle-compaction", "user"] as const)(
     "a %s message on a snoozed thread keeps the snooze only when automatic",
     (kind) =>
       Effect.gen(function* () {
@@ -11289,12 +11289,14 @@ it.layer(layerTest)("snooze queued runs", (it) => {
           commandId: CommandId.make(`wake:${threadId}`),
           threadId,
           messageId: MessageId.make(`wake:${threadId}`),
-          text: "Continue",
+          text: kind === "idle-compaction" ? "/compact" : "Continue",
           attachments: [],
           modelSelection,
           dispatchMode: { type: "queue_after_active" },
-          createdBy: kind === "notification" ? "agent" : "user",
-          creationSource: kind === "notification" ? "provider" : "web",
+          createdBy: kind === "notification" || kind === "idle-compaction" ? "agent" : "user",
+          creationSource:
+            kind === "notification" ? "provider" : kind === "idle-compaction" ? "server" : "web",
+          ...(kind === "idle-compaction" ? { idleCompaction: "beforeCacheExpires" as const } : {}),
           ...(kind === "notification"
             ? {
                 notification: {

@@ -408,4 +408,74 @@ describe("IdleCompactionService", () => {
       expect(dispatched).toEqual(["server:idle-compact:idle-thread:run-2"]);
     }),
   );
+
+  it.effect.each([
+    { mode: "onReturn", dispatches: 1 },
+    { mode: "beforeCacheExpires", dispatches: 1 },
+    { mode: "off", dispatches: 0 },
+  ] as const)("compacts at once when a thread is snoozed: $mode", (test) =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(NOW_MS);
+      const base = records({ cacheExpiresInMs: 30 * MINUTE_MS });
+      const data: OrchestrationV2ThreadProjection = {
+        ...base,
+        thread: { ...base.thread, snoozedUntil: at(60 * MINUTE_MS), snoozedAt: at() },
+        attempts: [],
+        nodes: [],
+        subagents: [],
+        providerSessions: [],
+        plans: [],
+        checkpointScopes: [],
+        checkpoints: [],
+        contextHandoffs: [],
+        visibleTurnItems: [],
+        updatedAt: at(),
+      };
+      const dispatched: Array<string> = [];
+      const done = yield* Deferred.make<void>();
+      const tracer = Tracer.make({
+        span(options) {
+          const span = new Tracer.NativeSpan(options);
+          const end = span.end.bind(span);
+          span.end = (...args) => {
+            end(...args);
+            if (span.name === "IdleCompactionService.compactOnSnooze")
+              Deferred.doneUnsafe(done, Effect.void);
+          };
+          return span;
+        },
+      });
+      const dependencies = Layer.mergeAll(
+        Layer.mock(Orchestrator.OrchestratorV2)({
+          streamDomainEvents: Stream.make({
+            id: EventId.make("snoozed"),
+            type: "thread.snoozed",
+            threadId,
+            occurredAt: at(),
+            payload: data.thread,
+          }),
+          dispatch: (command) =>
+            Effect.sync(() => {
+              dispatched.push(command.commandId);
+              return { sequence: 1, storedEvents: [] };
+            }),
+        }),
+        Layer.mock(ProjectionStore.ProjectionStoreV2)({
+          getThread: () => Effect.succeed(data.thread),
+          getThreadRecords: () => Effect.succeed(data),
+        }),
+        Layer.mock(ServerSettings.ServerSettingsService)({
+          getSettings: Effect.succeed({ ...DEFAULT_SERVER_SETTINGS, idleCompaction: test.mode }),
+        }),
+      );
+      yield* Effect.gen(function* () {
+        const service = yield* IdleCompactionService.make;
+        yield* service.start();
+        yield* Deferred.await(done);
+      }).pipe(Effect.provide(dependencies), Effect.withTracer(tracer));
+      expect(dispatched).toEqual(
+        test.dispatches === 1 ? ["server:idle-compact:idle-thread:run-1"] : [],
+      );
+    }),
+  );
 });
