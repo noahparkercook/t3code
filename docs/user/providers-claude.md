@@ -34,6 +34,7 @@ Add a second Claude instance in **Settings → Providers** (or **Add Claude acco
   - **When you return** (default): Shows a **Compact** chip next to Send once Claude's prompt cache expires (~1 hour on subscriptions, 5 min on API/Bedrock/Vertex). Click it to switch to **Keep** if you want full history.
   - **Before the cache expires (beta)**: Automatically sends `/compact` shortly before the cache expires while history is still cached (falls back to **When you return** if missed).
   - **Never**: Disables idle compaction prompts.
+- **Compact on snooze**: Snoozing an idle Claude thread over 200k tokens sends `/compact` right away while the cache is still warm, unless idle compaction is set to **Never**. The thread stays snoozed.
 
 ## Steering, usage limits, and tasks
 
